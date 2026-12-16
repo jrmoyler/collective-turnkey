@@ -1,0 +1,462 @@
+import { capture } from "./capture.js";
+const $ = (s) => document.querySelector(s),
+  main = $("main"),
+  header = $("header"),
+  dialog = $("dialog");
+let d, route, id, role, key;
+const esc = (x) =>
+  String(x ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+const usd = (x) =>
+  x.toLocaleString("en-US", { style: "currency", currency: "USD" });
+const prop = (x) => d.properties.find((p) => p.id === x.propertyId);
+const btn = (action, text, arg = "", style = "secondary") =>
+  `<button type="button" class="${style}" data-action="${action}" data-arg="${arg}">${text}</button>`;
+const field = (name, label, type = "text", value = "", attrs = "required") =>
+  `<label>${label}<input name="${name}" type="${type}" value="${esc(value)}" ${attrs}></label>`;
+const files = `<label class="wide">Authorized photos or walkthrough video<input type="file" name="media" multiple accept="image/*,video/*"></label>`;
+const form = (action, inner, label) =>
+  `<form class="grid" data-form="${action}">${inner}<div class="wide"><button>${label}</button></div></form>`;
+const select = (name, label, xs, choice) =>
+  `<label>${label}<select required name="${name}"><option value="">Select…</option>${xs.map((x) => `<option ${x.id === choice ? "selected" : ""} value="${x.id}">${esc(x.name)} ${esc(x.trade)}</option>`).join("")}</select></label>`;
+const hero = (title, sub, action = "") =>
+  `<div class="hero"><div><small>COLLECTIVE AI / TURNKEY</small><h1>${esc(title)}</h1><p>${esc(sub)}</p></div>${action}</div>`;
+const empty = (text) => `<p class="empty">${text}</p>`;
+const brand = "<strong>Collective TurnKey</strong>";
+async function api(a, p) {
+  const r = await fetch(
+    "/api/turnkey?action=" + a,
+    p
+      ? {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ version: d?.version, id, ...p }),
+        }
+      : {},
+  );
+  const x = await r.json();
+  if (!r.ok) throw Object.assign(Error(x.error), { status: r.status });
+  return x;
+}
+function alertBox(message) {
+  dialog.innerHTML = `<div class="stack"><p>${esc(message)}</p>${btn("close", "Close")}</div>`;
+  dialog.showModal();
+}
+function list(xs) {
+  return xs.length
+    ? `<div class="list">${[...xs]
+        .sort((a, b) => a.due.localeCompare(b.due))
+        .map(
+          (t) =>
+            `<div class="entry"><div><strong>${esc(prop(t).name)}</strong><p>${esc(prop(t).client)} · Due ${esc(t.due)}</p></div><span class="badge">${esc(t.status)}</span><b>${usd(t.total)}</b><a href="#turn/${t.id}">Open</a></div>`,
+        )
+        .join("")}</div>`
+    : empty("No turnovers here yet.");
+}
+function dashboard() {
+  const active = d.turns.filter((t) => t.status !== "Ready");
+  const stats = [
+    ["Active", active.length, "Open turnovers"],
+    [
+      "Approvals",
+      active.filter((t) => t.status === "Awaiting approval").length,
+      "Waiting on owners",
+    ],
+    ["Ready", d.turns.length - active.length, "Verified turnovers"],
+    [
+      "Outstanding",
+      usd(d.invoices.reduce((s, i) => s + (i.paid ? 0 : i.amount), 0)),
+      "Unpaid invoices",
+    ],
+  ];
+  return (
+    hero(
+      "Turnover desk",
+      "Property readiness across your portfolio.",
+      d.properties.length
+        ? '<a class="button" href="#new">New turnover</a>'
+        : '<a class="button" href="#properties">Add first property</a>',
+    ) +
+    '<div class="stats">' +
+    stats
+      .map(
+        ([k, v, l]) =>
+          `<article><small>${k}</small><b>${v}</b><p>${l}</p></article>`,
+      )
+      .join("") +
+    "</div>" +
+    `<section><h2>Upcoming work</h2>${list(active)}</section><section><h2>Ready for occupancy</h2>${list(d.turns.filter((t) => t.status === "Ready"))}</section><p class="muted">${Object.entries(
+      d.config,
+    )
+      .map(([k, v]) => k.toUpperCase() + (v ? " configured" : " offline"))
+      .join(" · ")}</p>`
+  );
+}
+function links(x, r) {
+  const token = x[r + "Key"] && x[r + "Until"] > Date.now();
+  return `<div class="row no-print">${token ? btn("link", "Open " + r + " link", x.id + "/" + r) + (d.config.email ? btn("notify", "Email link", x.id + "/" + r) : "") + btn("revoke", "Revoke", x.id + "/" + r, "danger") + "<small>Expires " + new Date(x[r + "Until"]).toLocaleDateString() + "</small>" : r !== "vendor" ? btn("renew", "Issue " + r + " link", x.id + "/" + r) : ""}</div>`;
+}
+function billing() {
+  return (
+    hero("Invoices", "Collect a pilot fee or invoice approved work.") +
+    "<section>" +
+    form(
+      "invoice",
+      field("description", "Service", "text", "Five-turnover pilot") +
+        field("email", "Customer email", "email") +
+        field(
+          "amount",
+          "Amount in USD",
+          "number",
+          299,
+          'required step=".01" min=".50" max="999999.99"',
+        ),
+      "Create invoice",
+    ) +
+    "</section>" +
+    d.invoices
+      .slice()
+      .reverse()
+      .map(
+        (i) =>
+          `<section><small>${esc(i.created.slice(0, 10))} · ${i.paid ? "Paid" : "Open"}</small><h2>${esc(i.description)} · ${usd(i.amount)}</h2><p>${esc(i.email)}</p>${links(i, "bill")}${!d.config.stripe && !i.paid && !i.url ? btn("settle", "Record external payment", i.id) : ""}${i.receipt ? "<p>Receipt · " + esc(i.receipt) + "</p>" : ""}</section>`,
+      )
+      .join("")
+  );
+}
+const thumbs = (xs) =>
+  `<div class="thumbs">${xs.map((x, i) => `<a target="_blank" rel="noopener"><img data-image="${x}" alt="Frame ${i + 1}">${i + 1}</a>`).join("")}</div>`;
+const proof = (t) =>
+  `<section><h2>Walkthrough</h2>${thumbs(t.images)}${t.proof.length ? "<h2>Completion evidence</h2>" + thumbs(t.proof) : ""}</section>`;
+function report(t) {
+  return (
+    "<section><h2>Work scope</h2>" +
+    t.items
+      .map(
+        (x) =>
+          `<div class="entry"><div><small>${esc(x.room)} / ${esc(x.trade)} ${x.evidence ? " · Frame " + x.evidence : ""}</small><h3>${esc(x.item)}</h3><p>${esc(x.description)}</p></div><b>${x.price == null ? "" : usd(x.price)}</b></div>`,
+      )
+      .join("") +
+    (t.items.length ? "" : empty("No work listed.")) +
+    (t.total == null ? "" : "<h3>Total · " + usd(t.total) + "</h3>") +
+    "</section>"
+  );
+}
+function line(x = {}) {
+  return `<article class="wide">${x.confidence != null ? "<small>AI suggestion · " + Math.round(x.confidence * 100) + "% confidence · Verify visually</small>" : ""}<div class="grid">${field("room", "Room", "text", x.room) + field("item", "Item", "text", x.item) + field("trade", "Trade", "text", x.trade) + field("description", "Work required", "text", x.description) + field("evidence", "Frame", "number", x.evidence, 'min="1"') + field("price", "USD", "number", x.price, 'required min="0" step=".01"')}</div>${btn("remove", "Remove", "", "danger")}</article>`;
+}
+function turn(t) {
+  const p = prop(t),
+    draft = ["Inspection", "Changes requested"].includes(t.status);
+  return (
+    hero(p.name, p.address + " · Due " + t.due, btn("print", "Print report")) +
+    `<section><span class="badge">${t.status}</span><p>${esc(t.notes)}</p>${t.decision ? "<p>" + esc(t.decision.name) + " · " + esc(t.decision.note) + "</p>" : ""}${t.ownerKey ? links(t, "owner") : !draft ? links(t, "owner") : ""}</section>` +
+    (p.references.length
+      ? "<section><h2>Reference · " +
+        esc(p.inventory) +
+        "</h2>" +
+        thumbs(p.references) +
+        "</section>"
+      : "") +
+    proof(t) +
+    (draft
+      ? `<section><h2>Review findings</h2>${d.config.ai && t.images.length && t.status === "Inspection" ? btn("inspect", "Analyze with Gemini") : ""}<p>Check each finding, remove false positives and enter verified prices. An empty scope requests approval for no work.</p>${form("scope", '<div id="lines" class="stack wide">' + (t.status === "Inspection" ? t.suggestions || [] : t.items).map(line).join("") + "</div>" + btn("add", "Add finding"), "Confirm scope and issue owner link")}</section>`
+      : report(t)) +
+    (["Approved", "Assigned", "Review proof"].includes(t.status)
+      ? `<section><h2>Dispatch</h2>${t.vendorKey ? links(t, "vendor") : ""}${d.vendors.length ? form("assign", select("vendorId", "Vendor", d.vendors, t.vendorId), t.vendorId ? "Reassign and replace link" : "Assign work") : '<a href="#vendors">Add a vendor</a>'}${t.status === "Review proof" || (t.status === "Approved" && !t.items.length) ? btn("ready", "Verify and mark ready") : ""}</section>`
+      : "") +
+    "<section><h2>Activity</h2>" +
+    t.log.map((x) => "<p>" + esc(x) + "</p>").join("") +
+    "</section>"
+  );
+}
+function page() {
+  switch (route) {
+    case "properties":
+      return (
+        hero(
+          "Properties",
+          "Save the approved setup before the first turnover.",
+        ) +
+        "<section>" +
+        form(
+          "property",
+          field("name", "Property name") +
+            field("address", "Address") +
+            field("client", "Owner") +
+            field("email", "Owner email", "email") +
+            field("inventory", "Expected inventory", "text", "", "") +
+            files,
+          "Save property",
+        ) +
+        "</section>" +
+        d.properties
+          .map(
+            (p) =>
+              `<section><div class="row"><h2>${esc(p.name)}</h2><a href="#new/${p.id}">New turnover</a></div><p>${esc(p.address)} · ${esc(p.client)}</p>${list(d.turns.filter((t) => t.propertyId === p.id))}</section>`,
+          )
+          .join("")
+      );
+    case "new":
+      return (
+        hero(
+          "New turnover",
+          "Use authorized footage of vacant rooms only. Video is sampled into stills. Up to 24 images.",
+        ) +
+        "<section>" +
+        form(
+          "turn",
+          select("propertyId", "Property", d.properties, id) +
+            field("due", "Due date", "date") +
+            field("notes", "Walkthrough notes", "text", "", "") +
+            files,
+          "Start inspection",
+        ) +
+        "</section>"
+      );
+    case "vendors":
+      return (
+        hero("Vendors", "Assign one lead vendor to each approved scope.") +
+        "<section>" +
+        form(
+          "vendor",
+          field("name", "Name") +
+            field("email", "Email", "email") +
+            field("trade", "Trade"),
+          "Add vendor",
+        ) +
+        '</section><div class="grid">' +
+        d.vendors
+          .map(
+            (v) =>
+              `<article><small>${esc(v.trade)}</small><h2>${esc(v.name)}</h2>${esc(v.email)}</article>`,
+          )
+          .join("") +
+        "</div>"
+      );
+    case "billing":
+      return billing();
+    case "turn":
+      return turn(d.turns.find((t) => t.id === id));
+    default:
+      return dashboard();
+  }
+}
+function portal(t) {
+  if (role === "bill")
+    return (
+      hero("Invoice " + id.slice(0, 8), t.description, btn("print", "Print")) +
+      `<section><h2>${usd(t.amount)}</h2>${t.paid ? "Paid" : t.online ? btn("pay", "Pay by card", "", "") : esc(t.instructions || "Contact your operator for payment instructions.")}</section>`
+    );
+  return (
+    hero(t.name, t.address + " · Due " + t.due, btn("print", "Print")) +
+    '<span class="badge">' +
+    esc(t.status) +
+    "</span>" +
+    report(t) +
+    proof(t) +
+    (role === "owner" && t.status === "Awaiting approval"
+      ? "<section>" +
+        form(
+          "decision",
+          field("name", "Your full name") +
+            field("note", "Comments", "text", "", "") +
+            '<label>Decision<select name="choice" required><option value="">Choose…</option><option value="yes">Approve scope and total</option><option value="no">Request changes</option></select></label>',
+          "Submit decision",
+        ) +
+        "</section>"
+      : "") +
+    (role === "vendor" && t.status === "Assigned"
+      ? "<section>" +
+        form("proof", files, "Submit completion evidence") +
+        "</section>"
+      : "")
+  );
+}
+async function render() {
+  dialog.close();
+  [route, id, role, key] = location.hash.slice(1).split("/");
+  header.innerHTML = brand;
+  main.innerHTML = "<p>Loading…</p>";
+  try {
+    const q = new URLSearchParams(location.search);
+    if (q.has("paid")) {
+      await api("paid", { id: q.get("paid"), session: q.get("session_id") });
+      main.innerHTML = hero(
+        "Payment received",
+        "Thank you. You can close this window.",
+      );
+      return;
+    }
+    if (route === "share")
+      main.innerHTML = portal(await api("share", { role, key }));
+    else {
+      d = await api("state");
+      header.innerHTML += `<nav>${Object.entries({
+        desk: "Overview",
+        properties: "Properties",
+        vendors: "Vendors",
+        billing: "Billing",
+      })
+        .map(
+          ([x, label]) =>
+            `<a class="${(route || "desk") === x ? "active" : ""}" href="#${x}">${label}</a>`,
+        )
+        .join("")}</nav>${btn("logout", "Sign out")}`;
+      main.innerHTML = page();
+    }
+    for (const img of main.querySelectorAll("[data-image]")) {
+      if (!img.isConnected) break;
+      const { image } = await api(route === "share" ? "photo" : "image", {
+        role,
+        key,
+        image: img.dataset.image,
+      });
+      img.src = image;
+      img.parentNode.href = image;
+      img.parentNode.onclick = (e) => {
+        e.preventDefault();
+        dialog.innerHTML =
+          '<div class="stack"><img class="zoom" alt="Inspection detail">' +
+          btn("close", "Close") +
+          "</div>";
+        $("dialog img").src = image;
+        dialog.showModal();
+      };
+    }
+  } catch (e) {
+    main.innerHTML =
+      e.status === 401
+        ? '<section class="login"><strong>Collective TurnKey</strong><h1>Operator sign in</h1>' +
+          form(
+            "login",
+            field("password", "Workspace password", "password"),
+            "Sign in",
+          ) +
+          "</section>"
+        : '<p class="error">' + esc(e.message) + "</p>";
+  }
+}
+async function run(button, fn) {
+  if (button.disabled) return;
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = "Working…";
+  try {
+    await fn();
+  } catch (e) {
+    alertBox(e.message);
+  } finally {
+    button.disabled = false;
+    button.textContent = label;
+  }
+}
+document.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const f = e.target,
+    a = f.dataset.form;
+  run(e.submitter, async () => {
+    const b = Object.fromEntries(new FormData(f));
+    delete b.media;
+    if (f.elements.media) {
+      const frames = [];
+      for (const file of f.elements.media.files)
+        frames.push(...(await capture(file)));
+      if (frames.length > (a === "property" ? 12 : 24))
+        throw Error("Too many frames. Select fewer files.");
+      if (a === "proof") {
+        if (!frames.length) throw Error("Select completion photos.");
+        for (const [i, image] of frames.entries())
+          await api("proof", {
+            role,
+            key,
+            image,
+            done: i === frames.length - 1,
+          });
+        return render();
+      }
+      b.images = [];
+      for (const image of frames)
+        b.images.push((await api("upload", { image })).id);
+    }
+    if (a === "scope") {
+      b.items = [...f.querySelectorAll("article")].map((x) =>
+        Object.fromEntries(
+          [...x.querySelectorAll("input")].map((i) => [
+            i.name,
+            i.type === "number" ? Number(i.value) : i.value,
+          ]),
+        ),
+      );
+    }
+    if (a === "invoice") b.amount = Number(b.amount);
+    if (a === "decision")
+      Object.assign(b, { role, key, approve: b.choice === "yes" });
+    const result = await api(a, b);
+    if (a === "turn") location.hash = "turn/" + result.id;
+    else await render();
+  });
+});
+document.addEventListener("click", (e) => {
+  const el = e.target.closest("[data-action]");
+  if (!el) return;
+  const { action: a, arg } = el.dataset;
+  if (a === "close") return dialog.close();
+  if (a === "print") return print();
+  if (a === "add") return $("#lines").insertAdjacentHTML("beforeend", line());
+  if (a === "remove") return el.closest("article").remove();
+  run(el, async () => {
+    if (a === "settle") {
+      const receipt = prompt(
+        "Confirm funds received by entering the external payment reference. Do not enter card details.",
+      );
+      if (receipt) {
+        await api("settle", { id: arg, receipt });
+        await render();
+      }
+      return;
+    }
+    if (a === "pay") {
+      location.assign((await api(a, { role, key })).url);
+      return;
+    }
+    if (["link", "notify", "renew", "revoke"].includes(a)) {
+      const [target, r] = arg.split("/");
+      if (a !== "link" && !confirm(el.textContent + " for " + r + "?")) return;
+      const x = await api(a, { id: target, role: r });
+      if (a === "notify") return alertBox("Email accepted for delivery.");
+      if (a === "link") {
+        dialog.innerHTML = `<div class="stack"><h2>Private ${r} link</h2><p>Anyone with this link has access. Share only with the intended recipient.</p><input readonly value="${esc(x.link)}"><a target="_blank" rel="noopener" href="${esc(x.link)}">Preview</a>${btn("copy", "Copy link")}${btn("close", "Close")}</div>`;
+        return dialog.showModal();
+      }
+    } else if (a === "copy") {
+      await navigator.clipboard.writeText($("dialog input").value);
+      return dialog.close();
+    } else {
+      if (
+        a === "ready" &&
+        !confirm("I verified the completed work and confirm readiness.")
+      )
+        return;
+      if (
+        a === "inspect" &&
+        !confirm(
+          "Send images and notes to Gemini? This replaces unsaved findings.",
+        )
+      )
+        return;
+      await api(a, {});
+      if (a === "logout") {
+        d = null;
+        location.replace("/");
+        return;
+      }
+    }
+    await render();
+  });
+});
+window.addEventListener("hashchange", render);
+render();
