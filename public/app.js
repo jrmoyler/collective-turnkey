@@ -298,6 +298,24 @@ async function render() {
       main.innerHTML = await subscriptionPortal(api);
       return;
     }
+    if (route === "inbox") {
+      const v = await api("inbox", { id, key: role });
+      main.innerHTML =
+        hero(
+          v.name,
+          "Open assignments · Refresh to check for new work",
+          btn("reload", "Refresh"),
+        ) +
+        (v.jobs.length
+          ? v.jobs
+              .map(
+                (j) =>
+                  `<section><h2>${esc(j.name)}</h2><p>Due ${esc(j.due)}</p><a class="button" href="#share/${j.id}/vendor/${j.key}">Review assignment</a></section>`,
+              )
+              .join("")
+          : empty("No open assignments."));
+      return;
+    }
     if (route === "tour") {
       showTour();
       return;
@@ -452,6 +470,17 @@ document.addEventListener("click", (e) => {
   const el = e.target.closest("[data-action]");
   if (!el) return;
   const { action: a, arg } = el.dataset;
+  if (a === "reload") return render();
+  if (a === "inboxLink") {
+    const v = d.vendors.find((v) => v.id === arg);
+    return prompt(
+      "Private link for " +
+        v.name +
+        " only. Expires " +
+        new Date(v.automatic.until).toLocaleDateString(),
+      location.origin + "/#inbox/" + arg + "/" + v.automatic.inbox,
+    );
+  }
   if (a === "close") return dialog.close();
   if (a === "print") return print();
   if (a === "add") return $("#lines").insertAdjacentHTML("beforeend", line());
@@ -549,6 +578,7 @@ function showTour() {
       })),
     };
   const tour = {
+    example: true,
     properties: [p],
     turns: [
       {

@@ -1,5 +1,7 @@
 # Command Center accounting bridge
 
+The live installation uses Ed25519 and the pinned production project. The authenticated Command Center dashboard reads the signed snapshot. The following alternative HMAC configuration is for independent installations.
+
 Deploy the matching [Command Center change](https://github.com/jrmoyler/collective-command-center-/pull/30). Use a persistent Command Center store and enable passcode sign-in. Generate a dedicated random secret (openssl rand -hex 32) and set TURNKEY_SYNC_KEY identically on both servers. Set TURNKEY_URL in Command Center to TurnKey's HTTPS origin. Set COMMAND_CENTER_URL in TurnKey to the Command Center HTTPS origin. Keep the source and destination exclusive to a single portfolio. Isolate preview data and keys. Use synchronized server clocks.
 
 TurnKey signs owner names, emails, property names, turnover statuses, due dates and invoice details with HMAC-SHA256. The /api/hooks/turnkey route accepts only signed snapshots within five minutes. It ignores superseded versions. Photos, access keys, addresses, internal notes and vendor credentials stay out of the push.

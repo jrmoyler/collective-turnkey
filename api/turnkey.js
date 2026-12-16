@@ -163,6 +163,7 @@ export default async function handler(req, res) {
           [
             "share",
             "decision",
+            "inbox",
             "subview",
             "subcheckout",
             "subwebhook",
@@ -179,6 +180,33 @@ export default async function handler(req, res) {
       return send({ id: await putImage(b.image) });
     const { data: d, version } = await read();
     const { properties, turns, invoices, vendors } = d;
+    if (a === "inbox" && post) {
+      const v = vendors.find((v) => v.id === b.id);
+      check(
+        v?.automatic?.until > Date.now() &&
+          typeof b.key === "string" &&
+          same(v.automatic.inbox, b.key),
+        "Inbox unavailable",
+        403,
+      );
+      return send({
+        name: v.name,
+        jobs: turns
+          .filter(
+            (t) =>
+              t.vendorId === v.id &&
+              t.vendorKey &&
+              t.vendorUntil > Date.now() &&
+              t.status === "Assigned",
+          )
+          .map((t) => ({
+            id: t.id,
+            key: t.vendorKey,
+            due: t.due,
+            name: properties.find((p) => p.id === t.propertyId)?.name,
+          })),
+      });
+    }
     if (sync)
       return send({
         properties: properties.map(({ id, name, address, client }) => ({
@@ -211,7 +239,10 @@ export default async function handler(req, res) {
         ...d,
         version,
         config: {
-          crm: !!(env.COMMAND_CENTER_URL && env.TURNKEY_SYNC_KEY),
+          crm: !!(
+            env.COMMAND_CENTER_URL &&
+            (env.TURNKEY_SYNC_KEY || env.CRM_SIGNING_KEY)
+          ),
           subscriptions: !!(
             env.STRIPE_SECRET_KEY && env.STRIPE_SUB_WEBHOOK_SECRET
           ),

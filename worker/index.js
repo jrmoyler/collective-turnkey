@@ -8,10 +8,31 @@ const digest = (x) => createHash("sha256").update(x).digest();
 const reply = (obj, status = 200) =>
   Response.json(obj, { status, headers: { "cache-control": "no-store" } });
 export default {
-  async scheduled() {
+  async scheduled(controller, env) {
     await flush(() => process.env.APP_URL);
     const snapshot = await read();
-    await syncCRM(snapshot.data, snapshot.version);
+    const last = await env.DB.prepare(
+      "SELECT version FROM sync_log WHERE id=1",
+    ).first();
+    if (last?.version === snapshot.version) return;
+    let ack;
+    try {
+      ack = await syncCRM(snapshot.data, snapshot.version);
+    } catch (err) {
+      const status = Number(err.message?.match(/HTTP (\d{3})/)?.[1] || 0);
+      await env.DB.prepare(
+        "INSERT OR REPLACE INTO sync_log(id,version,at) VALUES(2,?,?)",
+      )
+        .bind(status, new Date().toISOString())
+        .run();
+      throw err;
+    }
+    if (ack.configured)
+      await env.DB.prepare(
+        "INSERT OR REPLACE INTO sync_log(id,version,at) VALUES(1,?,?)",
+      )
+        .bind(snapshot.version, new Date().toISOString())
+        .run();
   },
   async fetch(request, env) {
     const url = new URL(request.url);

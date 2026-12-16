@@ -117,3 +117,21 @@ test("failed email retry is idempotent and revoked links never send", async (t) 
   assert.equal(calls.length, 2);
   assert.equal((await read()).data.turns[0].dispatch.status, "Manual review");
 });
+test("inbox serves enrolled vendors when email is unavailable", async () => {
+  delete process.env.RESEND_API_KEY;
+  const d = state(),
+    ctx = { d, admin: true, commit: async () => {}, origin };
+  await dispatch(
+    "dispatchPolicy",
+    { mode: "on", consent: "on", max: 200 },
+    ctx,
+  );
+  await dispatch(
+    "dispatchVendor",
+    { vendorId: "b", consent: "on", capacity: 1 },
+    ctx,
+  );
+  assert(await autoAssign(d, d.turns[0], origin));
+  assert.equal(d.turns[0].dispatch.status, "Vendor inbox");
+  assert.equal(d.turns[0].vendorId, "b");
+});

@@ -19,7 +19,8 @@ const room = (name, x, z, level = 1) => ({
 });
 const match = (s) => s.trim().toLowerCase();
 export function mountTwin(host, d, propertyId, api, render) {
-  const container=document.createElement("div"); host.replaceChildren(container);
+  const container = document.createElement("div");
+  host.replaceChildren(container);
   const p = d.properties.find((x) => x.id === propertyId);
   if (!p) {
     container.textContent = "Property unavailable.";
@@ -103,7 +104,7 @@ export function mountTwin(host, d, propertyId, api, render) {
       (n) => !rooms.some((r) => match(r.name) === match(n)),
     );
     $("#tk-work").innerHTML =
-      `<small>INSPECTION HISTORY</small><h2>${esc(current.name)} · ${found.length} findings</h2>${found.map(({ t, f }, i) => `<div class="tk-work"><div class="row"><b>${esc(f.item)}</b><span class="badge">${esc(t.status)}</span><a href="#turn/${encodeURIComponent(t.id)}">Due ${esc(t.due)}</a>${t.images[f.evidence - 1] ? button("photo" + i, "View frame " + f.evidence) : ""}</div><p>${esc(f.description)}</p></div>`).join("") || "<p>No linked findings yet.</p>"}${missing.length ? "<p>Unmapped rooms · " + esc(missing.join(", ")) + "</p>" : ""}`;
+      `<small>INSPECTION HISTORY</small><h2>${esc(current.name)} · ${found.length} findings</h2>${found.map(({ t, f }, i) => `<div class="tk-work"><div class="row"><b>${esc(f.item)}</b><span class="badge">${esc(t.status)}</span>${d.example ? "" : `<a href="#turn/${encodeURIComponent(t.id)}">Due ${esc(t.due)}</a>`}${t.images[f.evidence - 1] ? button("photo" + i, "View frame " + f.evidence) : ""}</div><p>${esc(f.description)}</p></div>`).join("") || "<p>No linked findings yet.</p>"}${missing.length ? "<p>Unmapped rooms · " + esc(missing.join(", ")) + "</p>" : ""}`;
     draw();
   }
   function draw() {

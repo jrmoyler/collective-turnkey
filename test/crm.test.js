@@ -62,3 +62,34 @@ test("signed CRM export minimizes sensitive fields and requires acknowledgement"
   process.env.COMMAND_CENTER_URL = "http://insecure.example";
   await assert.rejects(syncCRM(data, 4), /Invalid CRM/);
 });
+
+test("Worker signed ledger is verifiable with only the public key", async (t) => {
+  const old = { ...process.env };
+  t.after(() => {
+    process.env = old;
+  });
+  const keys = await crypto.subtle.generateKey("Ed25519", true, [
+    "sign",
+    "verify",
+  ]);
+  process.env.CRM_SIGNING_KEY = JSON.stringify(
+    await crypto.subtle.exportKey("jwk", keys.privateKey),
+  );
+  process.env.COMMAND_CENTER_URL = "https://example.org";
+  t.mock.method(globalThis, "fetch", async (url, { body, headers }) => {
+    const msg = "turnkey.v1." + headers["x-turnkey-ts"] + "." + body;
+    assert(
+      await crypto.subtle.verify(
+        "Ed25519",
+        keys.publicKey,
+        Buffer.from(headers["x-turnkey-ed25519"], "base64"),
+        Buffer.from(msg),
+      ),
+    );
+    return Response.json({ version: 0 });
+  });
+  assert.equal(
+    (await syncCRM({ turns: [], properties: [], invoices: [] }, 0)).configured,
+    true,
+  );
+});

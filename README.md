@@ -2,11 +2,16 @@
 
 Mobile turnover operations for one operator serving multiple property owners. This repository runs independently of Collective Command Center. Each owner, vendor or payer gets a private link to one record. Never give external users the operator password.
 
+## [Live deployment and first operator sign-in](LIVE.md)
+
+Production uses a private D1 backend. The standalone Supabase instructions below apply to separate installations only.
+
 ## Local trial
 
-Node 24. No runtime dependencies. From the repo root run
+Node 24. Install locked dependencies. From the repo root run
 
 ```sh
+npm ci
 export TURNKEY_PASSWORD="$(openssl rand -hex 32)"
 echo "$TURNKEY_PASSWORD"
 npm test
@@ -15,7 +20,7 @@ npm start
 
 Open http://localhost:3000 and sign in using the generated value. Store it securely. Localhost links only work on the same machine. Local development writes to .turnkey-data. Never commit that directory. Use synthetic records until production access, backups and retention have been checked.
 
-## Deploy independently
+## Deploy a separate Supabase installation
 
 [Import collective-turnkey into Vercel](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fjrmoyler%2Fcollective-turnkey) or import the existing GitHub repository under New Project. Select Other, root directory, Node 24, no build command. The repository sets public as output and api/turnkey.js as a Node function. Use a stable production domain. A public app origin is necessary for owner links and Stripe webhooks. Keep previews isolated from live data.
 
@@ -49,8 +54,8 @@ Links are bearer credentials. Verify recipients, avoid shared inboxes and revoke
 
 ## Collective Command Center
 
-Merge [Command Center PR 30](https://github.com/jrmoyler/collective-command-center-/pull/30) and deploy that app separately. Enable Command Center passcode authentication. Configure TURNKEY_URL to match APP_URL and set the same TURNKEY_SYNC_KEY on both servers. Open /?app=turnkey as an authorized member. Check counts, due dates, scope totals and deep links. This connection reads the portfolio summary only. Changes use the standalone operator session. No automatic CRM, task or revenue ledger writes.
+Merge [Command Center PR 30](https://github.com/jrmoyler/collective-command-center-/pull/30) and deploy that app separately. Enable Command Center passcode authentication. Configure TURNKEY_URL to match APP_URL and set the same TURNKEY_SYNC_KEY on both servers. Open /?app=turnkey as an authorized member. Check counts, due dates, scope totals and deep links. This connection reads the portfolio summary only. Changes use the standalone operator session. Automatic contact, task and ledger updates use [signed snapshots](CRM.md).
 
 ## Boundaries
 
-Single operator account, single portfolio per deployment. Customers receive record-specific links, not admin workspaces. Designed for small pilots with manual vendor selection, human pricing, manual follow-up and evidence verification. No automated safety determinations, recurring charges or background reminder service. A readiness label records an operator decision. It is not a safety certification. Plan a database retention review and backups. Re-enter unsaved changes after a version conflict. Use a separate deployment and database for another operating company.
+Single operator account, single portfolio per deployment. Customers receive record-specific links, not admin workspaces. Supports [recurring Stripe billing](SUBSCRIPTIONS.md), [automatic dispatch](DISPATCH.md) and [interactive 3D models](TWINS.md). Pricing, verification, refunds and follow-up remain operator responsibilities. A readiness label records an operator decision. It is not a safety certification. Plan a database retention review and backups. Re-enter unsaved changes after a version conflict. Use a separate deployment and database for another operating company.
