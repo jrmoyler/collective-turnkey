@@ -1,0 +1,4 @@
+.env*
+.turnkey-data/
+node_modules/
+.vercel/
