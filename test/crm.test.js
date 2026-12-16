@@ -46,7 +46,7 @@ test("signed CRM export minimizes sensitive fields and requires acknowledgement"
   process.env.TURNKEY_SYNC_KEY = "test".repeat(10);
   const mock = t.mock.method(globalThis, "fetch", async (url, opts) => {
     assert.equal(url, "https://center.example/api/hooks/turnkey");
-    assert.equal(opts.redirect, "error");
+    assert.equal(opts.redirect, "manual");
     assert.ok(!opts.body.includes("private"));
     const mac = createHmac("sha256", process.env.TURNKEY_SYNC_KEY)
       .update("turnkey.v1." + opts.headers["x-turnkey-ts"] + "." + opts.body)
