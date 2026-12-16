@@ -32,7 +32,7 @@ const bootstrap = `
     }
     throw Error('Unexpected provider request')
   }
-  await import('./server.js')
+  await import('./dev.mjs')
 `;
 
 test(

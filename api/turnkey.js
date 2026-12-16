@@ -1,3 +1,7 @@
+import { subscription } from "../lib/subscriptions.js";
+import { dispatch, autoAssign, flush } from "../lib/dispatch.js";
+import { syncCRM } from "../lib/crm.js";
+import { validateTwin } from "../lib/twins.js";
 export const config = { api: { bodyParser: false } };
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { read, save, putImage, getImage } from "../lib/store.js";
@@ -59,6 +63,36 @@ export default async function handler(req, res) {
       .end(JSON.stringify(data));
   };
   try {
+    if (
+      env.VERCEL &&
+      !env.TURNKEY_PASSWORD &&
+      req.headers.host === "collective-turnkey.vercel.app"
+    ) {
+      const upstream = new URL(
+        "https://turnkey-api.collective-turnkey.workers.dev/api/turnkey",
+      );
+      upstream.search = new URL(req.url, "https://localhost").search;
+      const headers = {};
+      for (const key of [
+        "content-type",
+        "cookie",
+        "stripe-signature",
+        "authorization",
+      ])
+        if (req.headers[key]) headers[key] = req.headers[key];
+      const response = await fetch(upstream, {
+        method: req.method,
+        headers,
+        body: req.method === "POST" ? await raw(req) : undefined,
+        redirect: "error",
+        signal: AbortSignal.timeout(55000),
+      });
+      const cookie = response.headers.get("set-cookie");
+      if (cookie) res.setHeader("Set-Cookie", cookie);
+      return res
+        .writeHead(response.status, { "Content-Type": "application/json" })
+        .end(Buffer.from(await response.arrayBuffer()));
+    }
     const url = new URL(req.url, "http://localhost"),
       a = url.searchParams.get("action");
     const post = req.method === "POST";
@@ -76,7 +110,7 @@ export default async function handler(req, res) {
       );
     const bytes = post ? await raw(req) : null;
     let b = {};
-    if (post && a !== "webhook") {
+    if (post && !["subwebhook", "webhook"].includes(a)) {
       try {
         b = JSON.parse(bytes);
       } catch {
@@ -105,6 +139,19 @@ export default async function handler(req, res) {
       );
       return send();
     }
+    if (a === "maintenance") {
+      check(
+        (admin && post) ||
+          (env.CRON_SECRET?.length >= 24 &&
+            same(req.headers.authorization, "Bearer " + env.CRON_SECRET)),
+        "Unauthorized",
+        401,
+      );
+      const sent = await flush(origin);
+      const snapshot = await read();
+      const crm = await syncCRM(snapshot.data, snapshot.version);
+      return send({ sent, configured: crm.configured });
+    }
     const sync =
       a === "summary" &&
       env.TURNKEY_SYNC_KEY?.length >= 24 &&
@@ -116,6 +163,9 @@ export default async function handler(req, res) {
           [
             "share",
             "decision",
+            "subview",
+            "subcheckout",
+            "subwebhook",
             "proof",
             "pay",
             "paid",
@@ -146,7 +196,14 @@ export default async function handler(req, res) {
         })),
       });
     const commit = async (result) => {
-      await save(version, d);
+      const next = await save(version, d);
+      if (a === "decision" || a === "dispatchRetry")
+        await flush(origin).catch(() =>
+          console.error("TurnKey dispatch retry pending"),
+        );
+      await syncCRM(d, next).catch(() =>
+        console.error("TurnKey CRM retry pending"),
+      );
       send(result);
     };
     if (admin && a === "state")
@@ -154,12 +211,29 @@ export default async function handler(req, res) {
         ...d,
         version,
         config: {
+          crm: !!(env.COMMAND_CENTER_URL && env.TURNKEY_SYNC_KEY),
+          subscriptions: !!(
+            env.STRIPE_SECRET_KEY && env.STRIPE_SUB_WEBHOOK_SECRET
+          ),
           ai: !!env.GEMINI_API_KEY,
           stripe: !!env.STRIPE_SECRET_KEY,
           email: !!(env.RESEND_API_KEY && env.RESEND_FROM),
         },
       });
     check(post);
+    if (
+      await subscription(a, b, {
+        admin,
+        d,
+        commit,
+        send,
+        origin,
+        bytes,
+        req,
+        version,
+      })
+    )
+      return;
     if (a === "webhook" || a === "paid") {
       const event =
         a === "webhook"
@@ -251,6 +325,7 @@ export default async function handler(req, res) {
           total: t.total,
         };
         (t.history ??= []).push({ ...t.decision, items: t.items });
+        if (b.approve) await autoAssign(d, t, origin);
       } else {
         check(
           role === "vendor" && t.status === "Assigned" && t.proof.length < 24,
@@ -268,6 +343,13 @@ export default async function handler(req, res) {
       "Workspace changed. Refresh before saving.",
       409,
     );
+    if (await dispatch(a, b, { d, admin, commit, origin })) return;
+    if (a === "twin") {
+      const property = properties.find((x) => x.id === b.propertyId);
+      check(property, "Property not found", 404);
+      property.twin = validateTwin(b.twin);
+      return commit();
+    }
     const images = (xs) => {
       check(
         Array.isArray(xs) &&

@@ -1,0 +1,103 @@
+.tk-model {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 310px;
+  gap: 18px;
+  align-items: start;
+}
+.tk-view {
+  position: relative;
+  background: radial-gradient(ellipse at 55% 45%, #1b3146, #091425 68%);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+}
+.tk-view canvas {
+  width: 100%;
+  height: clamp(350px, 45vw, 560px);
+  display: block;
+  touch-action: none;
+  cursor: grab;
+}
+.tk-view canvas:active {
+  cursor: grabbing;
+}
+.tk-model .tk-bar {
+  padding: 12px;
+  gap: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.tk-model button {
+  font-size: 0.86rem;
+  padding: 9px 13px;
+  min-height: 40px;
+}
+.tk-model select {
+  width: auto;
+  max-width: 100%;
+}
+.tk-model .tk-card {
+  padding: 16px;
+  margin: 0;
+}
+.tk-model .tk-card label {
+  font-size: 0.8rem;
+}
+.tk-model .tk-card input {
+  padding: 9px;
+  min-height: 40px;
+}
+.tk-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 14px 0;
+}
+.tk-model label.tk-check {
+  margin: 12px 0;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-direction: row;
+}
+.tk-check input[type="checkbox"] {
+  width: 19px;
+  min-height: 19px;
+  accent-color: var(--teal);
+}
+.tk-model [role="status"] {
+  font-size: 0.89rem;
+  color: var(--gold);
+  padding: 10px 0;
+}
+.tk-model .tk-work {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+.tk-pop {
+  max-width: min(95vw, 900px);
+}
+.tk-pop img {
+  width: 100%;
+  max-height: 75vh;
+  object-fit: contain;
+}
+.tk-model .tk-bar output {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  color: var(--teal);
+}
+.tk-model .tk-bar [aria-pressed="true"] {
+  background: #0c4546;
+  color: #68ffe9;
+}
+@media (max-width: 840px) {
+  .tk-model {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tk-model canvas {
+    height: 330px;
+  }
+}

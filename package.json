@@ -6,7 +6,14 @@
     "node": "24.x"
   },
   "scripts": {
-    "start": "node server.js",
+    "start": "node dev.mjs",
     "test": "node --test"
+  },
+  "dependencies": {
+    "@vercel/blob": "2.9.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "undici": "6.29.2"
   }
 }

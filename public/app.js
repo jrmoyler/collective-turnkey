@@ -1,3 +1,10 @@
+import {
+  subscriptions,
+  subscriptionPortal,
+  subAction,
+} from "./subscriptions.js";
+import { dispatchUI, dispatchAction } from "./dispatch.js";
+import { mountTwin } from "./twins.js";
 import { capture } from "./capture.js";
 const $ = (s) => document.querySelector(s),
   main = $("main"),
@@ -101,6 +108,7 @@ function links(x, r) {
 }
 function billing() {
   return (
+    subscriptions(d) +
     hero("Invoices", "Collect a pilot fee or invoice approved work.") +
     "<section>" +
     form(
@@ -122,7 +130,7 @@ function billing() {
       .reverse()
       .map(
         (i) =>
-          `<section><small>${esc(i.created.slice(0, 10))} · ${i.paid ? "Paid" : "Open"}</small><h2>${esc(i.description)} · ${usd(i.amount)}</h2><p>${esc(i.email)}</p>${links(i, "bill")}${!d.config.stripe && !i.paid && !i.url ? btn("settle", "Record external payment", i.id) : ""}${i.receipt ? "<p>Receipt · " + esc(i.receipt) + "</p>" : ""}</section>`,
+          `<section><small>${esc(i.created.slice(0, 10))} · ${i.paid ? "Paid" : "Open"}</small><h2>${esc(i.description)} · ${usd(i.amount)}</h2><p>${esc(i.email)}</p>${i.subscriptionId ? "Recurring payment" : links(i, "bill")}${!d.config.stripe && !i.paid && !i.url ? btn("settle", "Record external payment", i.id) : ""}${i.receipt ? "<p>Receipt · " + esc(i.receipt) + "</p>" : ""}</section>`,
       )
       .join("")
   );
@@ -175,6 +183,8 @@ function turn(t) {
 }
 function page() {
   switch (route) {
+    case "twin":
+      return '<div id="twin"></div>';
     case "properties":
       return (
         hero(
@@ -196,7 +206,7 @@ function page() {
         d.properties
           .map(
             (p) =>
-              `<section><div class="row"><h2>${esc(p.name)}</h2><a href="#new/${p.id}">New turnover</a></div><p>${esc(p.address)} · ${esc(p.client)}</p>${list(d.turns.filter((t) => t.propertyId === p.id))}</section>`,
+              `<section><div class="row"><h2>${esc(p.name)}</h2><a href="#twin/${p.id}">3D twin</a><a href="#new/${p.id}">New turnover</a></div><p>${esc(p.address)} · ${esc(p.client)}</p>${list(d.turns.filter((t) => t.propertyId === p.id))}</section>`,
           )
           .join("")
       );
@@ -235,7 +245,8 @@ function page() {
               `<article><small>${esc(v.trade)}</small><h2>${esc(v.name)}</h2>${esc(v.email)}</article>`,
           )
           .join("") +
-        "</div>"
+        "</div>" +
+        dispatchUI(d)
       );
     case "billing":
       return billing();
@@ -283,6 +294,14 @@ async function render() {
   main.innerHTML = "<p>Loading…</p>";
   try {
     const q = new URLSearchParams(location.search);
+    if (q.has("subscribe")) {
+      main.innerHTML = await subscriptionPortal(api);
+      return;
+    }
+    if (route === "tour") {
+      showTour();
+      return;
+    }
     if (q.has("paid")) {
       await api("paid", { id: q.get("paid"), session: q.get("session_id") });
       main.innerHTML = hero(
@@ -307,6 +326,12 @@ async function render() {
         )
         .join("")}</nav>${btn("logout", "Sign out")}`;
       main.innerHTML = page();
+      if (route === "twin") mountTwin($("#twin"), d, id, api, render);
+      if (!route || route === "desk")
+        main.insertAdjacentHTML(
+          "beforeend",
+          btn("maintenance", "Retry dispatch and sync CRM"),
+        );
     }
     for (const img of main.querySelectorAll("[data-image]")) {
       if (!img.isConnected) break;
@@ -328,15 +353,35 @@ async function render() {
       };
     }
   } catch (e) {
+    if (e.status === 503 && !route) {
+      main.innerHTML =
+        hero(
+          "Collective TurnKey",
+          "Property inspections, owner approvals and vendor coordination.",
+        ) +
+        '<section><h2>Explore a property in 3D</h2><p>Open a furnished rental example and edit the floor plan. The operator workspace is awaiting configuration.</p><a class="button" href="#tour">Explore 3D example</a></section>';
+      return;
+    }
     main.innerHTML =
       e.status === 401
         ? '<section class="login"><strong>Collective TurnKey</strong><h1>Operator sign in</h1>' +
           form(
             "login",
-            field("password", "Workspace password", "password"),
+            field("password", "Workspace password", "password") +
+              (location.hostname === "collective-turnkey.vercel.app"
+                ? '<details class="wide"><summary>First operator sign-in</summary><p>Choose a password of at least 12 characters above and enter the one-time setup code from your private database.</p>' +
+                  field(
+                    "code",
+                    "Setup code",
+                    "password",
+                    "",
+                    "autocomplete=off",
+                  ) +
+                  "</details>"
+                : ""),
             "Sign in",
           ) +
-          "</section>"
+          '<p><a href="#tour">Explore the 3D example</a></p></section>'
         : '<p class="error">' + esc(e.message) + "</p>";
   }
 }
@@ -360,6 +405,9 @@ document.addEventListener("submit", (e) => {
     a = f.dataset.form;
   run(e.submitter, async () => {
     const b = Object.fromEntries(new FormData(f));
+    if (!a) return;
+    if (a.startsWith("sub")) return subAction(a, b, api, render);
+    if (a.startsWith("dispatch")) return dispatchAction(a, b, api, render);
     delete b.media;
     if (f.elements.media) {
       const frames = [];
@@ -409,6 +457,19 @@ document.addEventListener("click", (e) => {
   if (a === "add") return $("#lines").insertAdjacentHTML("beforeend", line());
   if (a === "remove") return el.closest("article").remove();
   run(el, async () => {
+    if (a === "maintenance") {
+      const result = await api(a, {});
+      await render();
+      alertBox(
+        "Email attempts: " +
+          result.sent +
+          (result.configured ? ". CRM synced." : ". CRM not configured."),
+      );
+      return;
+    }
+    if (a.startsWith("sub")) return subAction(a, { arg }, api, render);
+    if (a.startsWith("dispatch"))
+      return dispatchAction(a, { arg }, api, render);
     if (a === "settle") {
       const receipt = prompt(
         "Confirm funds received by entering the external payment reference. Do not enter card details.",
@@ -460,3 +521,70 @@ document.addEventListener("click", (e) => {
 });
 window.addEventListener("hashchange", render);
 render();
+
+function showTour() {
+  const p = {
+    id: "example",
+    name: "Short North apartment",
+    address: "Illustrative two-bedroom layout · Columbus, OH",
+    twin: JSON.parse(sessionStorage.getItem("tour-layout") || "null"),
+  };
+  if (!p.twin)
+    p.twin = {
+      rooms: [
+        ["Living room", 0, 0, 16, 15],
+        ["Kitchen", 16, 0, 11, 15],
+        ["Bedroom", 0, 15, 11, 12],
+        ["Bath", 11, 15, 6, 12],
+        ["Guest room", 17, 15, 10, 12],
+      ].map(([name, x, z, w, l]) => ({
+        name,
+        x,
+        z,
+        w,
+        l,
+        h: 9,
+        level: 0,
+        measured: false,
+      })),
+    };
+  const tour = {
+    properties: [p],
+    turns: [
+      {
+        id: "example",
+        status: "Inspection",
+        due: "Example",
+        propertyId: p.id,
+        images: [],
+        items: [
+          {
+            room: "Kitchen",
+            item: "Cabinet handle",
+            description: "Tighten loose cabinet handle",
+            price: 25,
+            trade: "Maintenance",
+          },
+        ],
+      },
+    ],
+  };
+  main.innerHTML =
+    '<p class="notice">Example property · Changes stay in this tab. Do not enter customer data.</p><div id="twin"></div>';
+  mountTwin(
+    $("#twin"),
+    tour,
+    p.id,
+    async (a, b) => {
+      if (a === "twin")
+        sessionStorage.setItem("tour-layout", JSON.stringify(b.twin));
+    },
+    showTour,
+  );
+  for (const link of main.querySelectorAll("a")) {
+    if (link.hash === "#properties") {
+      link.href = "/";
+      link.textContent = "Exit example";
+    } else link.remove();
+  }
+}

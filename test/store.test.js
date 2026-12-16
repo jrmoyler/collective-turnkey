@@ -16,6 +16,7 @@ test.beforeEach(async (t) => {
   process.env.NODE_ENV = "test";
   delete process.env.SUPABASE_URL;
   delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  delete process.env.BLOB_READ_WRITE_TOKEN;
   delete process.env.VERCEL;
   t.after(async () => {
     process.env = saved;

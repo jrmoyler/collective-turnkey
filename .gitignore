@@ -2,3 +2,4 @@
 .turnkey-data/
 node_modules/
 .vercel/
+worker/dist/

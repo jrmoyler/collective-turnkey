@@ -1,4 +1,5 @@
 {
+  "framework": null,
   "outputDirectory": "public",
   "functions": { "api/turnkey.js": { "maxDuration": 60 } },
   "headers": [
