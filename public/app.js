@@ -1,3 +1,4 @@
+import { review, isMovie, timeline, clock } from "./video.js";
 import {
   subscriptions,
   subscriptionPortal,
@@ -24,7 +25,7 @@ const btn = (action, text, arg = "", style = "secondary") =>
   `<button type="button" class="${style}" data-action="${action}" data-arg="${arg}">${text}</button>`;
 const field = (name, label, type = "text", value = "", attrs = "required") =>
   `<label>${label}<input name="${name}" type="${type}" value="${esc(value)}" ${attrs}></label>`;
-const files = `<label class="wide">Authorized photos or walkthrough video<input type="file" name="media" multiple accept="image/*,video/*"></label>`;
+const files = `<label class="wide">Authorized photos or walkthrough video<input type="file" name="media" multiple accept="image/*,video/*,.mp4,video/mp4"></label>`;
 const form = (action, inner, label) =>
   `<form class="grid" data-form="${action}">${inner}<div class="wide"><button>${label}</button></div></form>`;
 const select = (name, label, xs, choice) =>
@@ -154,7 +155,7 @@ function report(t) {
   );
 }
 function line(x = {}) {
-  return `<article class="wide">${x.confidence != null ? "<small>AI suggestion · " + Math.round(x.confidence * 100) + "% confidence · Verify visually</small>" : ""}<div class="grid">${field("room", "Room", "text", x.room) + field("item", "Item", "text", x.item) + field("trade", "Trade", "text", x.trade) + field("description", "Work required", "text", x.description) + field("evidence", "Frame", "number", x.evidence, 'min="1"') + field("price", "USD", "number", x.price, 'required min="0" step=".01"')}</div>${btn("remove", "Remove", "", "danger")}</article>`;
+  return `<article class="wide">${x.video ? `<small>AI draft · Clip ${x.video} at ${clock(x.at)} · Verify visually</small>` : ""}${x.confidence != null ? "<small>AI suggestion · " + Math.round(x.confidence * 100) + "% confidence · Verify visually</small>" : ""}<div class="grid">${field("room", "Room", "text", x.room) + field("item", "Item", "text", x.item) + field("trade", "Trade", "text", x.trade) + field("description", "Work required", "text", x.description) + field("evidence", "Frame", "number", x.evidence, 'min="1"') + field("price", "USD", "number", x.price, 'required min="0" step=".01"')}</div>${btn("remove", "Remove", "", "danger")}</article>`;
 }
 function turn(t) {
   const p = prop(t),
@@ -169,9 +170,10 @@ function turn(t) {
         thumbs(p.references) +
         "</section>"
       : "") +
+    timeline(t, esc) +
     proof(t) +
     (draft
-      ? `<section><h2>Review findings</h2>${d.config.ai && t.images.length && t.status === "Inspection" ? btn("inspect", "Analyze with Gemini") : ""}<p>Check each finding, remove false positives and enter verified prices. An empty scope requests approval for no work.</p>${form("scope", '<div id="lines" class="stack wide">' + (t.status === "Inspection" ? t.suggestions || [] : t.items).map(line).join("") + "</div>" + btn("add", "Add finding"), "Confirm scope and issue owner link")}</section>`
+      ? `<section><h2>Review findings</h2>${d.config.ai && !t.videos?.length && t.images.length && t.status === "Inspection" ? btn("inspect", "Analyze with Gemini") : ""}<p>Check each finding, remove false positives and enter verified prices. An empty scope requests approval for no work.</p>${form("scope", '<div id="lines" class="stack wide">' + (t.status === "Inspection" ? t.suggestions || [] : t.items).map(line).join("") + "</div>" + btn("add", "Add finding"), "Confirm scope and issue owner link")}</section>`
       : report(t)) +
     (["Approved", "Assigned", "Review proof"].includes(t.status)
       ? `<section><h2>Dispatch</h2>${t.vendorKey ? links(t, "vendor") : ""}${d.vendors.length ? form("assign", select("vendorId", "Vendor", d.vendors, t.vendorId), t.vendorId ? "Reassign and replace link" : "Assign work") : '<a href="#vendors">Add a vendor</a>'}${t.status === "Review proof" || (t.status === "Approved" && !t.items.length) ? btn("ready", "Verify and mark ready") : ""}</section>`
@@ -214,7 +216,7 @@ function page() {
       return (
         hero(
           "New turnover",
-          "Use authorized footage of vacant rooms only. Video is sampled into stills. Up to 24 images.",
+          "Use authorized footage of vacant rooms only. Include slow, steady views of each room.",
         ) +
         "<section>" +
         form(
@@ -222,7 +224,10 @@ function page() {
           select("propertyId", "Property", d.properties, id) +
             field("due", "Due date", "date") +
             field("notes", "Walkthrough notes", "text", "", "") +
-            files,
+            files +
+            (d.config.video
+              ? `<div class="wide notice">MP4 · Up to 10 minutes total. TurnKey sends one still per second, notes and up to three reference photos to Cloudflare AI. Keep this tab open. The original file stays on your device. Extra photos are saved for manual review.</div><label class="wide"><input type="checkbox" name="narrate"> Include authorized narration in AI review (clips up to 256 MB)</label>`
+              : '<p class="wide">Video AI is offline. Videos will only produce stills for manual review.</p>'),
           "Start inspection",
         ) +
         "</section>"
@@ -429,8 +434,12 @@ document.addEventListener("submit", (e) => {
     delete b.media;
     if (f.elements.media) {
       const frames = [];
-      for (const file of f.elements.media.files)
-        frames.push(...(await capture(file)));
+      const movies = [];
+      for (const file of f.elements.media.files) {
+        if (a === "turn" && d.config.video && isMovie(file)) movies.push(file);
+        else frames.push(...(await capture(file)));
+      }
+      if (movies.length > 10) throw Error("Use up to 10 clips per inspection.");
       if (frames.length > (a === "property" ? 12 : 24))
         throw Error("Too many frames. Select fewer files.");
       if (a === "proof") {
@@ -447,6 +456,29 @@ document.addEventListener("submit", (e) => {
       b.images = [];
       for (const image of frames)
         b.images.push((await api("upload", { image })).id);
+      if (movies.length) {
+        b.videos = [];
+        let limit = 600;
+        for (const [index, file] of movies.entries()) {
+          const video = await review(file, {
+            b,
+            api,
+            narrate: b.narrate === "on",
+            limit,
+            progress: (part) => {
+              e.submitter.textContent =
+                "Reviewing clip " +
+                (index + 1) +
+                " / " +
+                movies.length +
+                " · " +
+                part;
+            },
+          });
+          b.videos.push(video);
+          limit -= video.duration;
+        }
+      }
     }
     if (a === "scope") {
       b.items = [...f.querySelectorAll("article")].map((x) =>
@@ -486,6 +518,16 @@ document.addEventListener("click", (e) => {
   if (a === "add") return $("#lines").insertAdjacentHTML("beforeend", line());
   if (a === "remove") return el.closest("article").remove();
   run(el, async () => {
+    if (a === "sheet") {
+      const { image } = await api("image", { image: arg });
+      dialog.innerHTML =
+        '<div class="stack"><img class="zoom" alt="Timestamped video frames">' +
+        btn("close", "Close") +
+        "</div>";
+      $("dialog img").src = image;
+      dialog.showModal();
+      return;
+    }
     if (a === "maintenance") {
       const result = await api(a, {});
       await render();

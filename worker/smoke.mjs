@@ -33,6 +33,7 @@ try {
       cookie = r.headers.get("set-cookie").split(";")[0];
     return JSON.parse(data);
   }
+  await call("videoWindow", {}, 401);
   const password = crypto.randomUUID();
   await call("login", { password, code: "wrong" }, 401);
   await call("login", {
@@ -121,6 +122,39 @@ try {
   await call("login", { password });
   await write("ready", { id: turn.id });
   assert.equal((await call("state")).turns[0].status, "Ready");
+  const videoTurn = await write("turn", {
+    propertyId: id,
+    images: [crypto.randomUUID()],
+    due: "2027-01-02",
+    videos: [
+      {
+        duration: 1,
+        windows: [
+          {
+            count: 1,
+            sheet: crypto.randomUUID(),
+            summary: "Bedroom",
+            findings: [
+              {
+                room: "Bedroom",
+                item: "Wall",
+                trade: "Paint",
+                description: "Inspect scuff",
+                frame: 1,
+                evidence: 1,
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+  const videoRecord = (await call("state")).turns.find(
+    (x) => x.id === videoTurn.id,
+  );
+  assert.equal(videoRecord.status, "Inspection");
+  assert.equal(videoRecord.suggestions[0].room, "Bedroom");
+  assert.equal(videoRecord.total, 0);
   console.log("Dispatch to private inbox, access control and proof verified");
   console.log(
     "Worker D1 activation, re-login, property, geometry, monthly plan passed",

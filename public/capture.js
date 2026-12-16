@@ -1,5 +1,5 @@
 // All decoding happens locally. Only re-encoded stills leave the browser.
-function frame(source, width, height) {
+export function frame(source, width, height) {
   if (!(width && height)) throw Error("The media has no visible image.");
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d");
@@ -15,7 +15,7 @@ function frame(source, width, height) {
   throw Error("Cannot compress this image. Try a smaller photo.");
 }
 
-function wait(media, event, start) {
+export function wait(media, event, start) {
   return new Promise((resolve, reject) => {
     function cleanup() {
       clearTimeout(timer);
@@ -47,7 +47,7 @@ function wait(media, event, start) {
 
 export async function capture(file) {
   if (!file?.size) throw Error("Choose a nonempty photo or video.");
-  const video = file.type.startsWith("video/");
+  const video = file.type.startsWith("video/") || /\.mp4$/i.test(file.name);
   if (!video && !/^image\/(jpe?g|png|webp|avif|heic|heif)$/i.test(file.type)) {
     throw Error("Choose a supported photo or video.");
   }

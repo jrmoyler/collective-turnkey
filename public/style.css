@@ -628,3 +628,18 @@ dialog:has(.zoom) {
   max-height: 74vh;
   object-fit: contain;
 }
+.clip {
+  border-top: 1px solid var(--line);
+  padding: 14px 0;
+}
+.clip summary {
+  color: var(--teal);
+  cursor: pointer;
+}
+input[type="checkbox"] {
+  width: 1.1rem;
+  height: 1.1rem;
+  min-height: 0;
+  vertical-align: middle;
+  display: inline-block;
+}

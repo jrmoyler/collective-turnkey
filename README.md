@@ -6,6 +6,10 @@ Mobile turnover operations for one operator serving multiple property owners. Th
 
 Production uses a private D1 backend. The standalone Supabase instructions below apply to separate installations only.
 
+## [MP4 walkthrough analysis](VISION.md)
+
+New turnover accepts MP4 walkthroughs with automatic timed review and optional narration in production. Verify the draft before sending costs to an owner.
+
 ## Local trial
 
 Node 24. Install locked dependencies. From the repo root run

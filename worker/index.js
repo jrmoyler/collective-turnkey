@@ -44,7 +44,12 @@ export default {
         "SELECT count(*) n FROM sqlite_master WHERE type='table' AND name IN ('state','images','access')",
       ).first();
       return reply(
-        { storage: result.n === 3, api: "TurnKey", version: 2 },
+        {
+          storage: result.n === 3,
+          api: "TurnKey",
+          video: !!env.AI,
+          version: 3,
+        },
         result.n === 3 ? 200 : 503,
       );
     }
@@ -115,6 +120,7 @@ export default {
       );
     }
     const req = {
+      videoAI: env.AI,
       url: request.url,
       method: request.method,
       headers: Object.fromEntries(request.headers),

@@ -1,3 +1,4 @@
+import { analyzeWindow, walkthrough } from "../lib/walkthrough.js";
 import { subscription } from "../lib/subscriptions.js";
 import { dispatch, autoAssign, flush } from "../lib/dispatch.js";
 import { syncCRM } from "../lib/crm.js";
@@ -234,6 +235,15 @@ export default async function handler(req, res) {
       );
       send(result);
     };
+    if (admin && post && a === "videoWindow") {
+      const property = properties.find((p) => p.id === b.propertyId);
+      check(property, "Property missing", 404);
+      const refs = await Promise.all(
+        property.references.slice(0, 3).map((x) => getImage(x)),
+      );
+      const analysis = await analyzeWindow(req.videoAI, b, property, refs);
+      return send({ ...analysis, sheet: await putImage(b.grid) });
+    }
     if (admin && a === "state")
       return send({
         ...d,
@@ -246,6 +256,7 @@ export default async function handler(req, res) {
           subscriptions: !!(
             env.STRIPE_SECRET_KEY && env.STRIPE_SUB_WEBHOOK_SECRET
           ),
+          video: !!req.videoAI,
           ai: !!env.GEMINI_API_KEY,
           stripe: !!env.STRIPE_SECRET_KEY,
           email: !!(env.RESEND_API_KEY && env.RESEND_FROM),
@@ -384,7 +395,7 @@ export default async function handler(req, res) {
     const images = (xs) => {
       check(
         Array.isArray(xs) &&
-          xs.length <= 24 &&
+          xs.length <= (a === "turn" && b.videos?.length ? 100 : 24) &&
           xs.every((x) => typeof x === "string" && /^[\w.-]+$/.test(x)),
       );
       return xs;
@@ -466,6 +477,15 @@ export default async function handler(req, res) {
         total: 0,
         log: [now() + " · Inspection"],
       };
+      if (b.videos?.length) {
+        Object.assign(x, walkthrough(b.videos, x.images));
+        x.log.push(
+          now() +
+            " · MP4 review completed · " +
+            x.suggestions.length +
+            " candidate findings",
+        );
+      }
       turns.push(x);
       return commit({ id: x.id });
     }
@@ -478,7 +498,7 @@ export default async function handler(req, res) {
     check(t, "Turnover missing", 404);
     if (a === "inspect") {
       check(
-        t.status === "Inspection" && t.images.length,
+        t.status === "Inspection" && t.images.length && !t.videos?.length,
         "Add inspection evidence",
       );
       const load = (ids) => Promise.all(ids.map((x) => getImage(x)));
